@@ -1,0 +1,28 @@
+diff --git a/packages/pull-core/src/errors.rs b/packages/pull-core/src/errors.rs
+--- a/packages/pull-core/src/errors.rs
++++ b/packages/pull-core/src/errors.rs
+@@ -55,6 +55,8 @@ pub enum PullError {
+     InvalidDestination,
+     /// A pull must take something
+     ZeroAmount,
++    /// The clock stepped into an earlier spending window
++    ClockRegressed,
+ }
+ 
+ impl From<PullError> for ProgramError {
+diff --git a/program/src/pull.rs b/program/src/pull.rs
+--- a/program/src/pull.rs
++++ b/program/src/pull.rs
+@@ -168,6 +168,12 @@ impl<'a> Pull<'a> {
+             return Err(PullError::LimitExceeded.into());
+         }
+         let window = terms.window(now);
++        // `spent` treats any other window id as unused. A smaller id is the clock
++        // moving backwards across a boundary: accepting it forgets this window,
++        // and stepping forward again grants it a second time.
++        if window < mandate.window() {
++            return Err(PullError::ClockRegressed.into());
++        }
+         let spent = mandate.spent(window).checked_add(amount);
+         let spent = spent.ok_or(PullError::Overflow)?;
+         if spent > out.max {
