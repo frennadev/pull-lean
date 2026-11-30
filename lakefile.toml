@@ -1,0 +1,11 @@
+name = "pull-lean"
+version = "0.1.0"
+defaultTargets = ["PullModel"]
+
+[[lean_lib]]
+name = "PullModel"
+
+[[lean_exe]]
+name = "pull-fixtures"
+root = "PullFixtures"
+supportInterpreter = true
