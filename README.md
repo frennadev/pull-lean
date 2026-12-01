@@ -9,7 +9,7 @@ The model is pinned to commit `448b96502a7a76e81ea71f01ddb4c1e4c6a7f99f`
 The program is not deployed. This is a hand-written model of that source, not a
 translation of the sBPF.
 
-73 theorems, 0 `sorry`. The terms codec matches the program's own generator on
+113 theorems, 0 `sorry`. The terms codec matches the program's own generator on
 every vector it prints: `2000/2000`.
 
 ## Build and check
@@ -38,6 +38,7 @@ when the line is valid `encode (decode bytes) = bytes`.
 | Profiles, mandates, token accounts, fees | `PullModel/World.lean` | `state.rs`, SPL `TransferChecked` |
 | The five handlers, plus legacy `Create` and the guarded `Pull` | `PullModel/Ix.lean` | `program/src/*.rs` |
 | Concrete runs, including issue #3 and the window rewind | `PullModel/Examples.lean` | |
+| Window totals over a run | `PullModel/Limit.lean` | `Mandate::spent`, `Pull` |
 
 `Version.legacy` is `Create` at `0bf2bbd`: no stale word, the next index is whatever
 `mandates + 1` is when the instruction lands. `Version.fixed` is `448b965`: the
@@ -55,11 +56,12 @@ model of Solana rolling the instruction back.
 
 `scripts/Axioms.lean` prints the axioms for the headline theorems. Each one
 depends only on `propext`, `Classical.choice` and `Quot.sound`. The rest of the
-73 are lemmas those proofs use (byte round trips, the `u64` check, the window bounds).
+113 are lemmas those proofs use (byte round trips, the `u64` check, the window bounds).
 
 | Theorem | What it says |
 |---|---|
 | `decode_encode` | For a canonical term that passes `valid` and fits in the integer widths, `decode (encode t) = ok t`. Absent fields are zeroes, and a present zero key, a zero expiry, a zero period or a zero per-pull cap is not a value `decode` returns. |
+| `encode_decode` | The other way: if every byte is below 256 and `decode b = ok t`, then `encode t = b`. `decode` returns `ok` only for a term that passes `valid`. |
 | `window_mono`, `window_fits_u64` | For `now` at or after `not_before`, the window id is monotone in `now` and below `2^64`. The difference fits in `i64` inside `0 ..= MAX_TIME`. |
 | `valid_max_pos`, `valid_cap`, `valid_notBefore`, `valid_notAfter`, `valid_in`, `valid_bound` | A term the decoder accepts has a positive limit, a per-pull cap at most that limit, timestamps inside the allowed range with the expiry strictly after the start, a non-zero `in` account when `in` is present, and at least one of spender, destination, `in`. |
 | `open_fresh` | `Open` of an empty profile writes `(mandates, stale) = (0, 0)` and requires both signatures. |
@@ -74,6 +76,8 @@ depends only on `propext`, `Classical.choice` and `Quot.sound`. The rest of the
 | `upstream_rewind_triples_the_allowance` | Period 1, max 10, clocks 5 then 4 then 5. Three pulls of 10 all succeed. |
 | `guarded_rewind_rejected`, `guarded_forward` | With the patch, the step backward is refused, and a guarded pull never stores an earlier window than it read. |
 | `fee_le_amount` | A transfer fee of at most 100% basis points comes out of the amount, so the debit is the amount the limit counts. |
+| `gRun_bound` | From a world where every live mandate's log totals at most `max` in every window, and the stored window is the highest with a non-zero total, any successful run of guarded pulls and clock moves, in either direction, ends in a world with the same property. |
+| `bookPull_upstream`, `uRun_bound` | The same bound for one upstream pull, and for a whole run, when the clock does not move backwards. A tick earlier than the clock is refused. The stored window is `0`, or it equals `window t` for some `not_before ≤ t ≤ clock`. |
 
 ## What a passing vector check does and does not say
 
@@ -83,9 +87,9 @@ encodings are what `vectors.rs` writes: random field values, lengths 132 and 172
 only. It does not run `Pull`. The handlers are checked by the theorems, not by
 those lines.
 
-`decode (encode t) = ok t` is proved for every canonical, in-range, valid term.
-The other direction, `encode (decode b) = b`, is what the 2,000 lines check; it
-is not a separate quantified theorem.
+`decode (encode t) = ok t` is `decode_encode`, for every canonical, in-range, valid
+term. `encode (decode b) = b` is `encode_decode`, for every byte string `decode`
+accepts. The 2,000 lines check the same pair of functions against `pull-core`.
 
 ## Trust assumptions
 
@@ -108,14 +112,12 @@ is not a separate quantified theorem.
   checks against, not the base58 constant.
 - Upstream `Pull` enforces "at most `max` in the window id it just computed".
   It does not, by itself, stop the same id being spent again after a lower id
-  has been visited. See FINDINGS.md.
+  has been visited. `gRun_bound` is that bound for the guarded program, with the
+  clock free to move either way. `uRun_bound` is the same bound for the program
+  as written, when the clock does not move backwards. See FINDINGS.md.
 
 ## What is not proved
 
-- A single induction that every window id, across an arbitrary run, totals at
-  most `max`. Each successful pull's recorded total is the checked sum
-  (`spent_respects_max`), and the rewind trace shows why "arbitrary run" needs
-  either a monotone clock or the guard.
 - Byte-for-byte account layouts of a whole LiteSVM journey. The codec offsets
   are the ones in the encoder (spender at the start of the terms, which sit at
   byte 89 of the mandate). The vector file is terms only.
