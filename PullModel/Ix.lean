@@ -129,6 +129,35 @@ def commitPull (w : World) (addr : Pubkey) (man : Mandate) (win spent amount : N
   let w := setMandate w addr (some { man with consumed := spent, win := win })
   { w with log := ⟨addr, win, amount⟩ :: w.log }
 
+/-- The allowance check in `pull.rs`: this window's prior spend, plus `amount`, at most `max`. -/
+def limitOf (sem : Semantics) (man : Mandate) (now : Int) (amount : Nat) :
+    Except PullError (Nat × Nat) :=
+  let win := window man.terms now
+  match baseSpent sem man.win man.consumed win with
+  | .error e => .error e
+  | .ok already =>
+    match checkedAdd already amount with
+    | .error e => .error e
+    | .ok spent =>
+      if spent > man.terms.max then .error .limitExceeded else .ok (win, spent)
+
+theorem limitOf_spec (sem : Semantics) (man : Mandate) (now : Int) (amount win spent : Nat)
+    (h : limitOf sem man now amount = .ok (win, spent)) :
+    win = window man.terms now ∧ spent ≤ man.terms.max ∧
+      ∃ already, baseSpent sem man.win man.consumed win = .ok already ∧
+        checkedAdd already amount = .ok spent := by
+  simp [limitOf] at h
+  split at h
+  · cases h
+  · rename_i already hbase
+    split at h
+    · cases h
+    · rename_i spent' hadd
+      split at h
+      · cases h
+      · cases h
+        exact ⟨rfl, by omega, already, hbase, hadd⟩
+
 /-- `pull.rs`. The limit is recorded only together with a transfer that succeeded. -/
 def doPull (w : World) (ix : PullIx) (signed : Pubkey → Bool) : Except PullError World := do
   if !signed ix.spender then throw .notSigner
@@ -151,10 +180,7 @@ def doPull (w : World) (ix : PullIx) (signed : Pubkey → Bool) : Except PullErr
     if d ≠ ix.toAddr then throw .invalidDestination
   if let some m := terms.maxPerPull then
     if ix.amount > m then throw .limitExceeded
-  let win := window terms w.clock
-  let already ← baseSpent ix.sem man.win man.consumed win
-  let spent ← checkedAdd already ix.amount
-  if spent > terms.max then throw .limitExceeded
+  let (win, spent) ← limitOf ix.sem man w.clock ix.amount
   let some src := w.tokens ix.fromAddr | throw .invalidTarget
   if src.mint ≠ ix.mintAddr || src.owner ≠ man.authority then throw .invalidTarget
   let w ← doTransfer w ix.fromAddr ix.toAddr engine ix.amount true

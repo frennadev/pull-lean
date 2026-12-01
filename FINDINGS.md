@@ -40,9 +40,26 @@ period makes a one-second step the whole allowance. The guard removes the assump
 
 `repro/fix-window-rewind.patch` adds the check in front of `spent`, and a
 `ClockRegressed` variant at the end of `PullError` so the existing codes stay put.
-`repro/window_rewind.rs` is the same scenario in the program's LiteSVM tests. On
-`448b965` the third pull is accepted and the test fails; with the patch it is refused.
-The sbf build was not run here.
+`repro/window_rewind.rs` is the same scenario in the program's LiteSVM tests.
+
+Both sbf binaries were built at `448b965` (`cargo build-sbf` on `program` and
+`tests/caller`, platform-tools v1.57) and the test was copied to
+`tests/tests/window_rewind.rs`. Unpatched, the third pull is accepted:
+
+```
+thread 'a_backwards_step_does_not_refresh_the_allowance' panicked at tests/tests/window_rewind.rs:48:5:
+balance after the backwards pull: 30000000
+test a_backwards_step_does_not_refresh_the_allowance ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+```
+
+30,000,000 is 30 USDC. With `repro/fix-window-rewind.patch` applied and the program
+rebuilt, the same test is:
+
+```
+test a_backwards_step_does_not_refresh_the_allowance ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+```
 
 ## Issue #3, before and after
 

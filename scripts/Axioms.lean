@@ -6,6 +6,7 @@ import PullModel
 open Pull
 
 #print axioms decode_encode
+#print axioms encode_decode
 #print axioms window_mono
 #print axioms window_fits_u64
 #print axioms valid_max_pos
@@ -26,3 +27,7 @@ open Pull
 #print axioms fixed_held_create_rejected
 #print axioms upstream_rewind_triples_the_allowance
 #print axioms guarded_rewind_rejected
+#print axioms bookPull_guarded
+#print axioms bookPull_upstream
+#print axioms gRun_bound
+#print axioms uRun_bound
